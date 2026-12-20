@@ -13,10 +13,10 @@
 
 | version | ms / query |
 |---|---|
-| plain Python loop over all docs | 2.65 |
-| numpy + inverted index | 0.029 |
+| plain Python loop over all docs | 2.56 |
+| numpy + inverted index | 0.043 |
 
-Speed-up: **91x**. Same scores as the slow version: **True**.
+Speed-up: **59x**. Same scores as the slow version: **True**.
 
 ## 3. Our BM25 vs the rank-bm25 library
 
@@ -34,6 +34,25 @@ Why they differ: rank-bm25 uses idf = ln((N - df + 0.5)/(df + 0.5)), which goes 
 | 2.0 | 0.71 (0.74) | 0.75 (0.73) | 0.85 (0.67) | 0.80 (0.61) |
 
 Best: k1=2.0, b=0.75 (Recall@5 0.85). With only 20 questions, one question = 0.05 of recall, so small differences in this grid are noise.
+
+## 5. Embedding models and hybrid
+
+| setup | R@1 | R@3 | R@5 | R@10 | MRR |
+|---|---|---|---|---|---|
+| bm25 | 0.44 | 0.71 | 0.80 | 0.87 | 0.67 |
+| dense (MiniLM) | 0.55 | 0.67 | 0.78 | 0.83 | 0.73 |
+| hybrid (bm25 + MiniLM) | 0.53 | 0.66 | 0.70 | 0.90 | 0.72 |
+| dense (bge-small) | 0.42 | 0.72 | 0.78 | 0.86 | 0.66 |
+| hybrid (bm25 + bge-small) | 0.57 | 0.73 | 0.76 | 0.90 | 0.75 |
+
+## 6. Head-to-head at Recall@5 (is the difference real?)
+
+| A vs B | only A finds it | only B finds it |
+|---|---|---|
+| bm25 vs dense (MiniLM) | 1 | 1 |
+| bm25 vs hybrid (bm25 + MiniLM) | 3 | 1 |
+| bm25 vs dense (bge-small) | 1 | 1 |
+| bm25 vs hybrid (bm25 + bge-small) | 2 | 2 |
 
 ## 7. Misses of the best retriever (bm25), for categorising
 
