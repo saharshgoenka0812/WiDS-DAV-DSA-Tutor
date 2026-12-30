@@ -186,8 +186,24 @@ def check_syntax(code: str, language: str = "python") -> list[SyntaxIssue]:
         Return one SyntaxIssue per "error:" line, with the line number and the text after
         "error: ". Ignore "warning:" and "note:" lines.
     """
-    # TODO (Task 1)
-    raise NotImplementedError("Task 1: check_syntax")
+    if language == "python":
+        try:
+            compile(code, "main.py", "exec")
+        except SyntaxError as e:          # IndentationError is a SyntaxError too
+            return [SyntaxIssue(e.lineno or 1, e.msg)]
+        return []
+    if language == "cpp":
+        p = subprocess.run([CPP_COMPILER, "-std=c++17", "-fsyntax-only", "-x", "c++", "-"],
+                           input=code, capture_output=True, text=True, timeout=60)
+        issues = []
+        for line in p.stderr.splitlines():
+            m = re.match(r"<stdin>:(\d+):(?:\d+:)?\s*(?:fatal )?error:\s*(.*)", line)
+            if m:
+                issues.append(SyntaxIssue(int(m.group(1)), m.group(2).strip()))
+        if p.returncode != 0 and not issues:   # failed, but no line we could read
+            issues.append(SyntaxIssue(1, p.stderr.strip()[:300] or "does not compile"))
+        return issues
+    raise ValueError(f"unknown language: {language}")
 
 
 # ----------------------------------------------------------------------------
@@ -208,8 +224,19 @@ def classify(returncode: int | None, stderr: str, timed_out: bool) -> str:
     On Linux and macOS, a program killed by signal S gets returncode -S.
     Use hasattr(signal, "SIGXFSZ") before using a signal name: Windows doesn't have them.
     """
-    # TODO (Task 1)
-    raise NotImplementedError("Task 1: classify")
+    if timed_out:
+        return "TLE"
+    if returncode == 0:
+        return "OK"
+    if "MemoryError" in stderr:
+        return "MLE"
+    if "File too large" in stderr or (hasattr(signal, "SIGXFSZ") and returncode == -signal.SIGXFSZ):
+        return "OLE"
+    if hasattr(signal, "SIGXCPU") and returncode == -signal.SIGXCPU:
+        return "TLE"
+    if hasattr(signal, "SIGKILL") and returncode == -signal.SIGKILL:
+        return "MLE"
+    return "RE"
 
 
 # ----------------------------------------------------------------------------
@@ -235,8 +262,31 @@ def run_code(code: str, language: str = "python", input_text: str = "", time_lim
       3. rc, out, err, timed_out, seconds = _run_with_limits(cmd, input_text, folder, ...)
       4. Return RunResult(classify(rc, err, timed_out), out, err[-4000:], rc, seconds)
     """
-    # TODO (Task 1)
-    raise NotImplementedError("Task 1: run_code")
+    if language not in LANGUAGES:
+        raise ValueError(f"unknown language: {language}")
+    with tempfile.TemporaryDirectory() as folder:
+        if language == "python":
+            issues = check_syntax(code, "python")
+            if issues:
+                msg = "\n".join(f"line {i.line}: {i.message}" for i in issues)
+                return RunResult("CE", "", msg, None, 0.0)
+            main_py = os.path.join(folder, "main.py")
+            guard_py = os.path.join(folder, "guard.py")
+            with open(main_py, "w", encoding="utf-8") as f:
+                f.write(code)
+            with open(guard_py, "w", encoding="utf-8") as f:
+                f.write(GUARD)
+            cmd = [sys.executable, "-I", guard_py, main_py]
+            mem = memory_mb
+        else:
+            exe, messages = compile_cpp(code, folder)
+            if exe is None:
+                return RunResult("CE", "", messages[-4000:], None, 0.0)
+            cmd = [exe]
+            mem = None   # the address sanitizer reserves huge (unused) memory
+        rc, out, err, timed_out, seconds = _run_with_limits(cmd, input_text, folder, time_limit,
+                                                            mem, output_mb)
+        return RunResult(classify(rc, err, timed_out), out, err[-4000:], rc, seconds)
 
 
 def run_python(code: str, stdin: str = "", time_limit: float = 2.0, memory_mb: int = 256,
